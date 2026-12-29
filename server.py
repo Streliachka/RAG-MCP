@@ -1,9 +1,12 @@
 
+import httpx
+import httpx2
 import logging
 import os
 
 from dotenv import load_dotenv
-from openai import OpenAI
+from httpx2 import Timeout
+from openai import APITimeoutError, APIConnectionError, OpenAI
 from qdrant_client import QdrantClient
 from mcp.server.fastmcp import FastMCP
 
@@ -23,9 +26,10 @@ VECTOR_SIZE = int(os.getenv("VECTOR_SIZE", "1024"))
 embedding_client = OpenAI(
     base_url=LM_STUDIO_URL,
     api_key=LM_STUDIO_API_KEY,
+    timeout=Timeout(connect=5.0, read=60.0, write=30.0, pool=10.0),
 )
 
-qdrant_client = QdrantClient(url=QDRANT_URL)
+qdrant_client = QdrantClient(url=QDRANT_URL, timeout=30)
 
 mcp = FastMCP("rag-knowledge")
 
@@ -50,6 +54,9 @@ def search_knowledge(query: str, limit: int = 5) -> str:
             model=EMBEDDING_MODEL,
             input=query,
         )
+
+        if not embedding_response.data:
+            return "Error: embedding response returned empty data. The model may not be loaded in LM Studio."
 
         vector = embedding_response.data[0].embedding
 
@@ -93,6 +100,14 @@ def search_knowledge(query: str, limit: int = 5) -> str:
             return "Matching points were found, but they contain no text."
 
         return "\n\n---\n\n".join(results)
+
+    except (APITimeoutError, httpx2.TimeoutException, httpx.TimeoutException):
+        logging.exception("Request timed out")
+        return "Error: request timed out. One of the services (LM Studio or Qdrant) may be slow or unresponsive."
+
+    except APIConnectionError:
+        logging.exception("Service connection failed")
+        return "Error: cannot connect to LM Studio. Check that the service is running and the URL is correct."
 
     except Exception:
         logging.exception("Knowledge search failed")
