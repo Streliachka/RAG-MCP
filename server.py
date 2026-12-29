@@ -1,4 +1,5 @@
 
+import math
 import httpx
 import httpx2
 import logging
@@ -34,6 +35,58 @@ qdrant_client = QdrantClient(url=QDRANT_URL, timeout=30)
 mcp = FastMCP("rag-knowledge")
 
 
+def validate_embedding_vector(vector: list, expected_size: int) -> list:
+    """
+    Validate embedding vector values for quality and completeness.
+    
+    Checks:
+    - Vector size matches expected VECTOR_SIZE
+    - All values are finite (no NaN or Infinity)
+    - No missing or null values
+    
+    Args:
+        vector: The embedding vector as a list of floats
+        expected_size: The expected dimension size (e.g., 1024)
+    
+    Returns:
+        A list of validation error messages (empty if all checks pass)
+    """
+    validation_errors = []
+    
+    # Check for NaN values
+    nan_indices = [i for i, value in enumerate(vector) if value is not None and math.isnan(value)]
+    if nan_indices:
+        validation_errors.append(
+            f"Vector contains {len(nan_indices)} NaN value(s) at indices: "
+            f"{', '.join(map(str, nan_indices[:10]))}" +
+            ("..." if len(nan_indices) > 10 else "")
+        )
+    
+    # Check for Infinity values
+    inf_indices = [i for i, value in enumerate(vector) if value is not None and math.isinf(value)]
+    if inf_indices:
+        validation_errors.append(
+            f"Vector contains {len(inf_indices)} Infinity value(s) at indices: "
+            f"{', '.join(map(str, inf_indices[:10]))}" +
+            ("..." if len(inf_indices) > 10 else "")
+        )
+    
+    # Check for missing or null values
+    missing_count = sum(1 for value in vector if value is None)
+    if missing_count > 0:
+        validation_errors.append(
+            f"Vector contains {missing_count} missing or null value(s)."
+        )
+    
+    # Verify vector size
+    if len(vector) != expected_size:
+        validation_errors.append(
+            f"Vector dimension ({len(vector)}) does not match expected size ({expected_size})."
+        )
+    
+    return validation_errors
+
+
 @mcp.tool()
 def search_knowledge(query: str, limit: int = 5) -> str:
     """
@@ -42,30 +95,51 @@ def search_knowledge(query: str, limit: int = 5) -> str:
     Returns matching text chunks with similarity scores.
     This tool is read-only and does not modify the Qdrant database.
     """
-    query = query.strip()
-
+    # Input validation: query must not be empty
+    query = query.strip() if query else ""
+    
     if not query:
         return "Error: query must not be empty."
-
-    limit = max(1, min(limit, 10))
-
+    
+    # Input validation: limit must be a positive integer (excluding bool type)
+    if isinstance(limit, bool) or not isinstance(limit, int):
+        return f"Error: invalid limit parameter. Expected positive integer, received {type(limit).__name__}."
+    
+    if limit <= 0:
+        return f"Error: invalid limit parameter. Expected positive integer, received {limit}."
+    
     try:
         embedding_response = embedding_client.embeddings.create(
             model=EMBEDDING_MODEL,
             input=query,
         )
 
+        # Validate embedding response data exists and is not empty
         if not embedding_response.data:
             return "Error: embedding response returned empty data. The model may not be loaded in LM Studio."
-
+        
+        # Validate the first embedding item exists
+        if not embedding_response.data[0]:
+            return "Error: embedding response contains no valid embedding data."
+        
         vector = embedding_response.data[0].embedding
-
+        
+        # Validate embedding dimension matches expected VECTOR_SIZE
         if len(vector) != VECTOR_SIZE:
             return (
                 f"Error: embedding dimension mismatch. "
                 f"Expected {VECTOR_SIZE}, received {len(vector)}."
             )
-
+        
+        # Validate embedding vector values are finite (no NaN or Infinity)
+        validation_errors = validate_embedding_vector(vector, VECTOR_SIZE)
+        if validation_errors:
+            return (
+                f"Error: embedding vector contains invalid values. "
+                f"\n{chr(10).join(validation_errors)}"
+            )
+        
+        # Proceed with Qdrant query only when embedding validation passes
         search_response = qdrant_client.query_points(
             collection_name=COLLECTION_NAME,
             query=vector,
