@@ -39,7 +39,7 @@ class TestSearchKnowledge(unittest.TestCase):
     @patch('server.qdrant_client')
     @patch('server.VECTOR_SIZE', 3)
     def test_search_knowledge_empty_query(self, mock_qdrant, mock_embedding):
-        result = server.search_knowledge("")
+        result = server.search_knowledge('')
         self.assertIn('Error: query must not be empty', result)
 
     @patch('server.embedding_client')
@@ -65,14 +65,14 @@ class TestSearchKnowledge(unittest.TestCase):
         
         # Mock Qdrant search response
         mock_point = MagicMock()
-        mock_point.payload = {"text": "test content", "title": "test title"}
+        mock_point.payload = {'text': 'test content', 'title': 'test title'}
         mock_point.score = 0.95
         mock_qdrant.query_points.return_value = MagicMock(points=[mock_point])
         
-        result = server.search_knowledge("test query")
-        self.assertIn("test content", result)
-        self.assertIn("test title", result)
-        self.assertIn("0.95", result)
+        result = server.search_knowledge('test query')
+        self.assertIn('test content', result)
+        self.assertIn('test title', result)
+        self.assertIn('0.95', result)
 
     @patch('server.embedding_client')
     @patch('server.qdrant_client')
@@ -81,57 +81,28 @@ class TestSearchKnowledge(unittest.TestCase):
         mock_embedding.embeddings.create.return_value = MagicMock(data=[MagicMock(embedding=[0.1, 0.2, 0.3])])
         mock_qdrant.query_points.return_value = MagicMock(points=[])
         
-        result = server.search_knowledge("test query")
-        self.assertEqual(result, "No relevant documents found.")
+        result = server.search_knowledge('test query')
+        self.assertEqual(result, 'No relevant documents found.')
 
     @patch('server.embedding_client')
     @patch('server.qdrant_client')
     @patch('server.VECTOR_SIZE', 3)
-    def test_search_knowledge_service_timeout(self, mock_qdrant, mock_embedding):
+    def test_search_knowledge_service_timeout_generic(self, mock_qdrant, mock_embedding):
         # Using Exception to avoid issues with specific library exception requirements
-        mock_embedding.embeddings.create.side_effect = Exception("Timeout")
+        mock_embedding.embeddings.create.side_effect = Exception('Timeout')
         
-        result = server.search_knowledge("test query")
-        self.assertIn("Error: knowledge search failed", result)
-
-if __name__ == "__main__":
-    unittest.main()
-
+        result = server.search_knowledge('test query')
+        self.assertIn('Error: knowledge search failed', result)
 
     @patch('server.embedding_client')
     @patch('server.qdrant_client')
-    def test_search_knowledge_success(self, mock_qdrant, mock_embedding):
-        # Mock embedding response
-        mock_embedding.embeddings.create.return_value = MagicMock(data=[MagicMock(embedding=[0.1, 0.2, 0.3])])
-        
-        # Mock Qdrant search response
-        mock_point = MagicMock()
-        mock_point.payload = {"text": "test content", "title": "test title"}
-        mock_point.score = 0.95
-        mock_qdrant.query_points.return_value = MagicMock(points=[mock_point])
-        
-        result = server.search_knowledge("test query")
-        self.assertIn("test content", result)
-        self.assertIn("test title", result)
-        self.assertIn("0.95", result)
-
-    @patch('server.embedding_client')
-    @patch('server.qdrant_client')
-    def test_search_knowledge_no_results(self, mock_qdrant, mock_embedding):
-        mock_embedding.embeddings.create.return_value = MagicMock(data=[MagicMock(embedding=[0.1, 0.2, 0.3])])
-        mock_qdrant.query_points.return_value = MagicMock(points=[])
-        
-        result = server.search_knowledge("test query")
-        self.assertEqual(result, "No relevant documents found.")
-
-    @patch('server.embedding_client')
-    @patch('server.qdrant_client')
-    def test_search_knowledge_service_timeout(self, mock_qdrant, mock_embedding):
+    @patch('server.VECTOR_SIZE', 3)
+    def test_search_knowledge_service_timeout_httpx(self, mock_qdrant, mock_embedding):
         from httpx import TimeoutException
-        mock_embedding.embeddings.create.side_effect = TimeoutException()
+        mock_embedding.embeddings.create.side_effect = TimeoutException("Request timed out")
         
-        result = server.search_knowledge("test query")
-        self.assertIn("Error: request timed out", result)
+        result = server.search_knowledge('test query')
+        self.assertIn('Error: request timed out', result)
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     unittest.main()
